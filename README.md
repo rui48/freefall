@@ -1,3 +1,5 @@
+> **macOS 中文版** · [查看构建说明和程序坞设置](README.zh-CN.md) · 基于官方 v0.3.1，支持中英文切换。下方为上游项目说明。
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/freefall-logo-dark.png">

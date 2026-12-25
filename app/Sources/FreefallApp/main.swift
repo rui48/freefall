@@ -9,7 +9,7 @@ import SwiftUI
 // utility around it (popover, onboarding, settings, history).
 //
 //   Freefall.app                      normal launch
-//   FreefallApp --shot popover|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
+//   FreefallApp --shot popover|onboarding|settings|history [--theme light|dark] [--language en|zh-CN] [--frame-file PATH]
 //                                     render one window with sample data for screenshots
 //                                     (no brain connection, no microphone, no prompts)
 //   Freefall --self-test DIR          onboarding to the Demo model and a dry run with the
@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Built-in updates (design: src/freefall/update.py): nothing is asked until the user clicks
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
-    let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
+    let updateItem = NSMenuItem(title: L10n.t("Check for Updates…"), action: nil, keyEquivalent: "")
 
     /// An accessory app shows no menu bar, but AppKit still finds the editing shortcuts
     /// (Cmd+V, Cmd+C, Cmd+A, Cmd+Z) through the main menu's key equivalents. Without one,
@@ -41,22 +41,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        let settings = appMenu.addItem(withTitle: L10n.t("Settings…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settings.target = self
+        updateItem.menu?.removeItem(updateItem)
         updateItem.target = updates
         updateItem.action = #selector(UpdateController.menuAction)
         appMenu.addItem(updateItem)
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Freefall", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.t("Quit Freefall"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
         let editItem = NSMenuItem()
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        let edit = NSMenu(title: L10n.t("Edit"))
+        edit.addItem(withTitle: L10n.t("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: L10n.t("Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: L10n.t("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L10n.t("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L10n.t("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L10n.t("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(editItem)
         NSApp.mainMenu = main
@@ -74,14 +77,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             u?.menuAction()
         }
         updates = u
+        state.applyDockPolicy = { [weak self] policy in
+            let settings = self?.windows["settings"]
+            let restore = settings?.isKeyWindow == true
+            guard NSApp.setActivationPolicy(policy) else { return false }
+            if restore {
+                DispatchQueue.main.async { [weak settings] in
+                    settings?.makeKeyAndOrderFront(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
+            return true
+        }
         installMenu()
         u.start()
+        NotificationCenter.default.addObserver(forName: .freefallInterfaceLanguageChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.installMenu()
+            self.refreshUpdateItem()
+            self.refreshIndicator()
+            self.windows["settings"]?.title = L10n.t("Settings")
+            self.windows["history"]?.title = L10n.t("History")
+            self.windows["disclosure"]?.title = L10n.t("What Freefall sends")
+        }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusIcon.image(running: false)
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        item.button?.setAccessibilityLabel("Freefall")
+        item.button?.setAccessibilityLabel(L10n.t("Freefall"))
         statusItem = item
 
         popover.behavior = .transient
@@ -250,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        p.setAccessibilityLabel("Freefall command box")
+        p.setAccessibilityLabel(L10n.t("Freefall command box"))
         p.setFrameOrigin(CommandBox.floatingOrigin(size: p.frame.size, visibleFrame: screen.visibleFrame))
         stopPanelWatch()
         let center = NotificationCenter.default
@@ -315,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.openShortcutNote = openProblem
         let held = systemHolds(talk)
         state.shortcutNote = !taken.isEmpty
-            ? "\(taken.joined(separator: " and ")) is already used by another app. Pick another shortcut."
+            ? L10n.f("%@ is already used by another app. Pick another shortcut.", taken.joined(separator: L10n.t(" and ")))
             : (held ? SystemShortcuts.note(talk) : nil)
     }
 
@@ -333,19 +357,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let activity = state.menuBarActivity
         b.image = StatusIcon.image(running: activity.isActive)
         let label = activity.displayLabel
-        let word = label == .idle ? "" : ", \(label.word)"
+        let word = label == .idle ? "" : ", " + L10n.t(label.word)
         if state.status == .connected {
             item.length = NSStatusItem.variableLength
             b.imagePosition = .imageLeading
             b.title = " " + state.menuBarTitle
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
-            b.setAccessibilityLabel("Freefall\(word). \(state.sendingText)")
+            b.toolTip = L10n.f("%@. Hold %@ to talk.", L10n.t(state.sendingText), state.companion.talk.display)
+            b.setAccessibilityLabel(L10n.f("Freefall%@. %@", word, L10n.t(state.sendingText)))
         } else {
             item.length = NSStatusItem.squareLength
             b.title = ""
             b.imagePosition = .imageOnly
-            b.toolTip = "Freefall: hold \(state.companion.talk.display) to talk. Not sending anything."
-            b.setAccessibilityLabel("Freefall\(word)")
+            b.toolTip = L10n.f("Freefall: hold %@ to talk. Not sending anything.", state.companion.talk.display)
+            b.setAccessibilityLabel(L10n.f("Freefall%@", word))
         }
     }
 
@@ -375,17 +399,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             check.isEnabled = u.menuEnabled
             m.addItem(check)
             if let old = u.installer.rollbackVersion {
-                let back = NSMenuItem(title: "Go back to Freefall \(old)…", action: #selector(UpdateController.rollbackAction),
+                let back = NSMenuItem(title: L10n.f("Go back to Freefall %@…", old), action: #selector(UpdateController.rollbackAction),
                                       keyEquivalent: "")
                 back.target = u
                 m.addItem(back)
             }
             m.addItem(.separator())
         }
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        let settings = NSMenuItem(title: L10n.t("Settings…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
-        m.addItem(withTitle: "Quit Freefall", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.addItem(withTitle: L10n.t("Quit Freefall"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
 
@@ -434,15 +458,15 @@ enum AppWindows {
             style.insert(.fullSizeContentView)
         case "settings":
             view = AnyView(SettingsView(state: state))
-            title = "Settings"
+            title = L10n.t("Settings")
             style.insert(.fullSizeContentView)
         case "history":
             view = AnyView(HistoryView(state: state))
-            title = "History"
+            title = L10n.t("History")
             style.insert(.fullSizeContentView)
         case "disclosure":
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
-            title = "What Freefall sends"
+            title = L10n.t("What Freefall sends")
         default:
             view = AnyView(PopoverView(state: state).background(.regularMaterial))
         }
@@ -531,6 +555,9 @@ final class Hotkey {
 
 // MARK: - Entry
 
+if Bundle.main.bundleIdentifier == "local.freefall.zh", KeychainStore.service == "ai.freefall.app" {
+    KeychainStore.service = "local.freefall.zh"
+}
 let argv = CommandLine.arguments
 let app = NSApplication.shared
 if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
@@ -542,6 +569,6 @@ if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
 } else {
     let delegate = AppDelegate()
     app.delegate = delegate
-    app.setActivationPolicy(.accessory)
+    app.setActivationPolicy(delegate.state.dockPolicy)
     withExtendedLifetime(delegate) { app.run() }
 }
